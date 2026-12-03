@@ -1,0 +1,13 @@
+# Colab đã có sẵn torch. Chạy local (cần GPU NVIDIA cho notebook 04-06):
+torch
+transformers
+datasets
+peft
+trl
+bitsandbytes
+accelerate
+scikit-learn
+gensim
+pandas
+numpy
+matplotlib
