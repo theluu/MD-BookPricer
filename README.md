@@ -19,11 +19,43 @@
 | **Dữ liệu** | [Amazon Reviews 2023: Books Meta](https://huggingface.co/datasets/cogsci13/Amazon-Reviews-2023-Books-Meta) (28 shard parquet, ~7.8 GB) |
 | **Mô hình chính** | `Qwen/Qwen2.5-0.5B` nén 4-bit NF4 + LoRA (r=16), train trên **1 GPU T4 miễn phí** |
 | **So sánh với** | 8 baseline: Random, Hằng số, Linear Regression, TF-IDF + Ridge, Word2Vec, Gradient Boosting |
-| **Kết quả chính** | Fine-tune giúp **sai số trung bình giảm ~4.7 lần** ($102.5 → $21.7), **hit rate gần gấp đôi** (19% → 34.7%) so với model gốc |
+| **Kết quả chính** | Fine-tune giúp sai số giảm từ **$102.5 → $21.7** (sinh chữ số) → **ngang Gradient Boosting** khi đổi sang đầu hồi quy. Trên toàn bộ 2.580 sách test, **ensemble Qwen + GB thắng GB có ý nghĩa thống kê** ($15.48 so với $15.65, CI95% của chênh lệch [−0.32, −0.03]) |
 
 ---
 
-## 📊 Kết quả
+## 📊 Kết quả cuối (v2): hồi quy + toàn bộ test + ensemble
+
+Notebook **05b** thay cách sinh chữ số bằng **đầu hồi quy** (1 con số, loss MSE trên log-giá chuẩn hóa). Notebook **07** chấm trên **toàn bộ 2.580 sách test**, kèm khoảng tin cậy 95% (bootstrap) và **so sánh theo cặp**:
+
+| Model | Avg Error [CI 95%] ↓ | RMSLE ↓ | Hit rate ↑ |
+|---|---:|---:|---:|
+| Features + Gradient Boosting | $15.65 [14.15 – 17.28] | 0.78 | 41.0% |
+| Qwen2.5-0.5B + QLoRA **hồi quy** | $15.89 [14.42 – 17.50] | 0.78 | 40.5% |
+| **Ensemble 50/50 (Qwen + GB)** | **$15.48** [14.01 – 17.11] | **0.77** | **41.7%** |
+
+| So sánh theo cặp (cùng từng cuốn sách) | Chênh lệch Avg Error | CI 95% | Kết luận |
+|---|---:|---:|---|
+| Qwen − GB | +$0.24 | [−0.03, +0.51] | hòa |
+| Ensemble − GB | −$0.17 | [−0.32, −0.03] | **ensemble thắng** |
+| Ensemble − Qwen | −$0.41 | [−0.55, −0.27] | **ensemble thắng** |
+
+**Điều rút ra:**
+- **Đổi hàm loss quan trọng hơn đổi model:** cùng Qwen 0.5B, chuyển từ cross-entropy trên chữ số sang hồi quy MSE trên log-giá kéo sai số từ $21.7 xuống ngang GB.
+- **Tương quan sai số log giữa Qwen và GB là ρ = 0.93:** hai model rất khác nhau nhưng sai trên cùng những cuốn sách. Đó là dấu hiệu đã chạm **trần của dữ liệu** (sách hiếm, sách sưu tầm do người bán đặt giá). Lý thuyết dự đoán ensemble chỉ giảm RMSLE theo hệ số √((1+ρ)/2) ≈ 0.98, khớp với thực tế (0.777 → 0.767).
+- **300 mẫu test là quá ít:** cùng một model cho $18.09 trên 300 sách đầu và $16.80 trên 300 sách khác. Khoảng tin cậy của từng model rộng ±$1.6, chỉ so sánh theo cặp mới phát hiện được chênh lệch $0.17.
+- **Quyết định production:** dùng **Gradient Boosting** (CPU, < 1 ms, gần như miễn phí). Thêm một GPU để giảm $0.17 qua ensemble là không đáng.
+
+![Bảng tổng kết 07](note/07-08.png)
+
+<details>
+<summary>📈 Train hồi quy (05b), tương quan sai số (07)</summary>
+
+![Train hồi quy](note/Fine-tune-05b.png)
+![Tương quan sai số](note/07-06.png)
+
+</details>
+
+## 📊 Kết quả v1: sinh chữ số (notebook 05/06)
 
 Đánh giá trên cùng **300 mẫu test** cho mọi model. Thước đo được định nghĩa trong [`src/bookpricer/tester.py`](src/bookpricer/tester.py):
 
@@ -127,7 +159,8 @@ MD-BookPricer/
 │   ├── 05_finetune_qlora.ipynb         # fine-tune QLoRA (SFT)
 │   ├── 05b_finetune_regression.ipynb   # biến thể: đầu hồi quy + MSE trên log-giá
 │   ├── 06_danh_gia.ipynb               # đánh giá và phân tích lỗi
-│   └── 06b_danh_gia_regression.ipynb
+│   ├── 06b_danh_gia_regression.ipynb
+│   └── 07_so_sanh_va_ensemble.ipynb    # toàn bộ test + khoảng tin cậy + so sánh cặp + ensemble Qwen/GB
 ├── src/bookpricer/
 │   ├── config.py      # hằng số: model, ngưỡng token, prompt
 │   ├── items.py       # làm sạch 1 bản ghi → (prompt, completion)
@@ -146,7 +179,7 @@ MD-BookPricer/
 
 1. Upload thư mục dự án lên Google Drive tại `My Drive/book-pricer` (nếu để chỗ khác thì sửa `PROJECT_DIR` ở ô đầu mỗi notebook).
 2. Mở `notebooks/00_ly_thuyet_tu_dau.ipynb` bằng Google Colaboratory.
-3. Chạy lần lượt **00 → 06**. Notebook 00–03 chạy trên CPU; **04–06 cần GPU** (*Runtime → Change runtime type → T4 GPU*).
+3. Chạy lần lượt **00 → 07**. Notebook 00–03 chạy trên CPU; **04–07 cần GPU** (*Runtime → Change runtime type → T4 GPU*).
 4. Mỗi notebook tự cài thư viện và mount Drive.
 
 | Bước | Notebook | Phần cứng | Thời gian |
@@ -156,6 +189,7 @@ MD-BookPricer/
 | 5 | fine-tune QLoRA | T4 | ~30–40 phút |
 | 5b | fine-tune hồi quy | T4 | ~40–60 phút |
 | 6 / 6b | đánh giá | T4 | ~5 phút |
+| 7 | toàn bộ test, so sánh cặp, ensemble | T4 lần đầu, sau đó CPU | ~10 phút |
 
 ### Chạy local
 
@@ -172,8 +206,10 @@ jupyter notebook notebooks/
 
 ## 🔭 Hướng phát triển
 
-- [ ] Hoàn thành đánh giá biến thể **hồi quy (05b)** và cập nhật bảng kết quả
-- [ ] Kết hợp LLM embedding với feature có cấu trúc (ensemble với Gradient Boosting)
+- [x] Hoàn thành đánh giá biến thể **hồi quy (05b)**: $18.09 so với GB $17.82 trên 300 sách (hòa trong nhiễu)
+- [x] Chạy **07**: chấm toàn bộ test, so sánh cặp, ensemble Qwen + GB (ensemble thắng GB $0.17, có ý nghĩa thống kê)
+- [ ] Train Qwen **chỉ trên phần mô tả** để giảm tương quan sai số với GB, rồi ensemble lại
+- [ ] Đo xu hướng scaling (0.5B → 1.5B) trước khi thử model 7–8B; kiểm tra data contamination trên sách xuất bản gần đây
 - [ ] Thử model lớn hơn (`Qwen2.5-1.5B` / `3B`), LoRA r=32/64, gắn thêm vào các lớp MLP
 - [ ] Train trên toàn bộ dữ liệu, 2–3 epoch; xử lý mất cân bằng ở nhóm sách > $80
 - [ ] Đóng gói thành API/demo (FastAPI hoặc Gradio) và đẩy adapter lên Hugging Face Hub
